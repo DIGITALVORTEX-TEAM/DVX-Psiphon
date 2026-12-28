@@ -2,7 +2,7 @@
 
 **Digital Vortex** · A self-hosted dashboard and terminal manager for the Psiphon Console Client. Independent software, unaffiliated with Psiphon Inc.
 
-> Release candidate. The one-line installer requires a published stable release. Check [Releases](https://github.com/DIGITALVORTEX-TEAM/DVX-Psiphon/releases) before installing.
+The one-line installer follows the latest stable [GitHub Release](https://github.com/DIGITALVORTEX-TEAM/DVX-Psiphon/releases). Development builds on main can differ from the latest stable package.
 
 ## Install or migrate
 

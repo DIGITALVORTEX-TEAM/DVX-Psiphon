@@ -9,20 +9,42 @@ on:
 permissions:
   contents: read
 jobs:
-  installation:
+  download:
+    # GitHub requires push access to see draft releases. No checkout or product
+    # code runs in this job. Installation has a separate read-only token.
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     if: github.ref == 'refs/heads/main'
     steps:
-      - uses: actions/checkout@v4
       - name: Fetch exact release assets
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           gh release download "$VERSION" -p SHA256SUMS -p 'dvx-psiphon-linux-*.tar.gz'
           sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-bundle
+          path: |
+            SHA256SUMS
+            dvx-psiphon-linux-*.tar.gz
+          retention-days: 1
+  installation:
+    needs: download
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-bundle
+      - run: sha256sum -c SHA256SUMS
       - name: Test release and migration
         run: bash deploy/smoke.sh
       - name: Test unauthenticated installer for stable releases
