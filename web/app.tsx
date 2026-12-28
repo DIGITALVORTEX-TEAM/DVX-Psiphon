@@ -144,7 +144,11 @@ function Chart({ data }: { data: number[][] }) {
 function App() {
   const [stats, set] = useState<Stats>(),
     [page, show] = useState(0),
-    [cards, setCards] = useState(localStorage.view === "cards"),
+    [cards, setCards] = useState(
+      localStorage.view
+        ? localStorage.view === "cards"
+        : window.matchMedia("(max-width: 820px)").matches,
+    ),
     [compact, collapse] = useState(false),
     [dark, theme] = useState(localStorage.theme !== "light"),
     [busy, wait] = useState(false),

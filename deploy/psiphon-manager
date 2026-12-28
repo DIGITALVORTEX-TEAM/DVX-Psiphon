@@ -1,45 +1,70 @@
 #!/bin/bash
 set -euo pipefail
-[[ $EUID == 0 ]] || { echo "Use sudo"; exit 1; }
+[[ $EUID == 0 ]] || {
+  echo "Use sudo"
+  exit 1
+}
 umask 077
 app=/opt/psiphon-manager
 state=/var/lib/psiphon-manager
 svc=psiphon-manager
-stop_all(){
- systemctl stop "$svc"
- if [[ -n $(systemctl list-units --no-legend "psiphon-region@*.service") ]];then systemctl stop "psiphon-region@*.service";fi
+stop_all() {
+  systemctl stop "$svc"
+  if [[ -n $(systemctl list-units --no-legend "psiphon-region@*.service") ]]; then systemctl stop "psiphon-region@*.service"; fi
 }
 case ${1:-} in
-public-http) exec bash "$app/install.sh" --switch-http;;
-public-ip|address) exec bash "$app/install.sh" "--$1";;
-start|restart|status) systemctl "$1" "$svc";;
-stop) stop_all;;
-logs) journalctl -fu "$svc";;
-list-regions) cd "$state"; runuser -u psimgr -- "$app/manager" list;;
-reset-password) systemctl stop "$svc"; cd "$state"; runuser -u psimgr -- "$app/manager" reset; systemctl start "$svc";;
+public-http) exec bash "$app/install.sh" --switch-http ;;
+public-ip | address) exec bash "$app/install.sh" "--$1" ;;
+start | restart)
+  systemctl reset-failed "$svc"
+  systemctl "$1" "$svc"
+  ;;
+status) systemctl status "$svc" ;;
+stop) stop_all ;;
+logs) journalctl -fu "$svc" ;;
+list-regions)
+  cd "$state"
+  runuser -u psimgr -- "$app/manager" list
+  ;;
+reset-password)
+  systemctl stop "$svc"
+  cd "$state"
+  trap 'systemctl reset-failed "$svc";systemctl start "$svc"' EXIT
+  runuser -u psimgr -- "$app/manager" reset
+  ;;
 backup)
- dest=$(mktemp "$PWD/psiphon-manager-$(date +%Y%m%d-%H%M%S)-XXXXXXXX.tar.gz")
- stop_all
- trap 'systemctl start "$svc"' EXIT
- tar -C /var/lib -czf "$dest" psiphon-manager
- echo "$dest";;
+  dest=$(mktemp "$PWD/psiphon-manager-$(date +%Y%m%d-%H%M%S)-XXXXXXXX.tar.gz")
+  stop_all
+  trap 'systemctl reset-failed "$svc";systemctl start "$svc"' EXIT
+  tar -C /var/lib -czf "$dest" psiphon-manager
+  echo "$dest"
+  ;;
 restore)
- file=$(realpath "${2:?provide a trusted backup}")
- read -rp "Replace state from trusted backup? Type RESTORE: " ans
- [[ $ans == RESTORE ]]
- tmp=$(mktemp -d /var/lib/pm-restore.XXXXXXXX)
- chown psimgr "$tmp"
- runuser -u psimgr -- tar --no-same-owner -C "$tmp" -xzf - < "$file"
- [[ -f $tmp/psiphon-manager/manager.db ]]
- [[ -z $(find "$tmp" -type l -print -quit) ]]
- stop_all
- mv "$state" "$tmp/previous"
- mv "$tmp/psiphon-manager" "$state"
- chmod 700 "$state"; chown root "$tmp"; echo "Previous state: $tmp/previous"
- systemctl start "$svc";;
+  file=$(realpath "${2:?provide a trusted backup}")
+  read -rp "Replace state from trusted backup? Type RESTORE: " ans
+  [[ $ans == RESTORE ]]
+  install -d -m711 /var/lib/dvx-restore
+  tmp=$(mktemp -d /var/lib/dvx-restore/pm-restore.XXXXXXXX)
+  chown psimgr "$tmp"
+  runuser -u psimgr -- tar --no-same-owner -C "$tmp" -xzf - <"$file"
+  [[ -f $tmp/psiphon-manager/manager.db ]]
+  [[ -z $(find "$tmp" -type l -print -quit) ]]
+  stop_all
+  mv "$state" "$tmp/previous"
+  mv "$tmp/psiphon-manager" "$state"
+  chmod 700 "$state"
+  chown root "$tmp"
+  echo "Previous state: $tmp/previous"
+  systemctl reset-failed "$svc"
+  systemctl start "$svc"
+  ;;
 update)
- "$0" backup
- bash "$app/install.sh" --update;;
-uninstall) exec bash "$app/uninstall.sh";;
-*) echo "address public-ip public-http start stop restart status logs update uninstall reset-password list-regions backup restore FILE";exit 2;;
+  "$0" backup
+  bash "$app/install.sh" --update
+  ;;
+uninstall) exec bash "$app/uninstall.sh" ;;
+*)
+  echo "address public-ip public-http start stop restart status logs update uninstall reset-password list-regions backup restore FILE"
+  exit 2
+  ;;
 esac

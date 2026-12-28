@@ -1,0 +1,37 @@
+name: Check release download
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag to verify
+        required: true
+        default: v2.0.0
+permissions:
+  contents: read
+jobs:
+  installation:
+    runs-on: ubuntu-24.04
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch exact release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release download "$VERSION" -p SHA256SUMS -p 'dvx-psiphon-linux-*.tar.gz'
+          sha256sum -c SHA256SUMS
+      - name: Test release and migration
+        run: bash deploy/smoke.sh
+      - name: Test unauthenticated installer for stable releases
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if curl -qfsSL "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" | jq -e --arg v "$VERSION" '.tag_name==$v'; then
+            curl -qfsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh" -o /tmp/install.sh
+            sudo bash /tmp/install.sh > /tmp/installation.log
+            sudo dvx-psiphon doctor
+            echo UNINSTALL | sudo dvx-psiphon uninstall
+          fi

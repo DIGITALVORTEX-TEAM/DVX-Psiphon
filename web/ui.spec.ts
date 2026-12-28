@@ -100,6 +100,7 @@ test("embedded UI and real API", async ({ page }) => {
     await expect.poll(() => sent).toEqual([["NL"]]);
     await page.unroute("**/api/control");
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Cards", exact: true }).click();
     await page.getByTitle("Logs").scrollIntoViewIfNeeded();
     await expect(page.getByTitle("Logs")).toBeInViewport();
     expect(
