@@ -1,0 +1,21 @@
+[Unit]
+Description=DVX Psiphon Manager
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=psimgr
+RuntimeDirectory=psiphon-manager
+RuntimeDirectoryMode=0700
+Environment=DVX_SOCKET=1
+Group=psimgr
+WorkingDirectory=/var/lib/psiphon-manager
+EnvironmentFile=/etc/psiphon-manager/env
+ExecStart=/opt/psiphon-manager/manager serve
+Restart=on-failure
+RestartSec=5
+UMask=0077
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+[Install]
+WantedBy=multi-user.target

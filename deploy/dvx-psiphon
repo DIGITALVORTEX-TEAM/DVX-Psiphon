@@ -1,0 +1,205 @@
+#!/usr/bin/python3 -I
+"""DVX Psiphon • local administration"""
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess as sp
+import sys
+import time
+
+app=Path("/opt/psiphon-manager")
+cfg=Path("/etc/psiphon-manager")
+env=cfg/"env"
+svc="psiphon-manager"
+legacy="/usr/local/bin/psiphon-manager"
+color=sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM")!="dumb"
+def ink(text,code=36):
+    return f"\033[1;{code}m{text}\033[0m" if color else text
+
+def call(*args,**kw):
+    sp.run(args,check=True,**kw)
+
+def api(route,data=None):
+    con=http.client.HTTPConnection("localhost",timeout=720)
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(720)
+        sock.connect("/run/psiphon-manager/admin.sock")
+        con.sock=sock
+        con.request("GET" if data is None else "POST","/api/"+route,None if data is None else json.dumps(data),{"Content-Type":"application/json"})
+        res=con.getresponse()
+        raw=res.read()
+        if res.status!=200:raise ValueError(raw.decode().strip())
+        return json.loads(raw)
+
+def settings():
+    return dict(line.split("=",1) for line in env.read_text().splitlines() if "=" in line and not line.startswith("#"))
+
+def check():
+    e=settings()
+    host,port=e["LISTEN"].rsplit(":",1)
+    if host=="0.0.0.0":host="127.0.0.1"
+    opts=["curl","-q","--noproxy","*","-fsS","--max-time","5","-o","/dev/null"]
+    if e.get("TLS_CERT"):
+        name=e['DOMAIN']
+        call(*opts,"--cacert",e["TLS_CERT"],"--connect-to",f"{name}:{port}:{host}:{port}",f"https://{name}:{port}/")
+    else:call(*opts,f"http://{host}:{port}/")
+    api("stats")
+
+def restart():
+    call("systemctl","reset-failed",svc)
+    call("systemctl","restart",svc)
+    for i in range(12):
+        time.sleep(.5)
+        try:
+            check()
+            return
+        except (OSError,ValueError,sp.CalledProcessError):pass
+    raise ValueError("Panel did not respond")
+
+def configure(port=None,domain=None):
+    e=settings()
+    host,current=e["LISTEN"].rsplit(":",1)
+    if port:
+        if not port.isdecimal() or not 1024<=int(port)<=65535:raise ValueError("Expected port 1024-65535")
+        if int(port)==int(current):return
+        if sp.check_output(["ss","-H","-ltn",f"sport = :{int(port)}"]):raise ValueError("Port occupied")
+        e["LISTEN"]=host+":"+str(int(port))
+    elif domain:
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]{1,250}[a-zA-Z0-9]",domain) or "." not in domain:raise ValueError("Invalid domain")
+        root=Path("/etc/letsencrypt/live")/domain
+        if not (root/"fullchain.pem").exists():
+            if input("Issue a certificate via Certbot on port 80? Type YES: ")!="YES":return
+            if not shutil.which("certbot"):call("apt-get","install","-y","certbot")
+            call("certbot","certonly","--standalone","-d",domain,"--cert-name",domain)
+        for f in ["fullchain.pem","privkey.pem"]:
+            call("install","-g","psimgr","-m640",root/f,cfg/(domain+"-"+f))
+        e.update(DOMAIN=domain,TLS_CERT=str(cfg/(domain+"-fullchain.pem")),TLS_KEY=str(cfg/(domain+"-privkey.pem")),LISTEN="0.0.0.0:"+current)
+        e.pop("ALLOW_PUBLIC_HTTP",None)
+    else:
+        for k in ("DOMAIN","TLS_CERT","TLS_KEY","ALLOW_PUBLIC_HTTP"):e.pop(k,None)
+        e["LISTEN"]="127.0.0.1:"+current
+    old=env.read_bytes()
+    tmp=cfg/"env.new"
+    tmp.write_text("".join(f"{k}={v}\n" for k,v in e.items()))
+    tmp.replace(env)
+    try:restart()
+    except BaseException:
+        env.write_bytes(old)
+        restart()
+        raise
+    if domain:
+        hook=Path("/etc/letsencrypt/renewal-hooks/deploy/psiphon-manager")
+        hook.parent.mkdir(exist_ok=True,parents=True,mode=0o755)
+        hook.write_text(f"""#!/bin/bash
+set -eu
+for f in fullchain.pem privkey.pem;do
+ install -g psimgr -m640 /etc/letsencrypt/live/{domain}/"$f" {cfg}/{domain}-"$f"
+done
+systemctl try-restart psiphon-manager
+""")
+        hook.chmod(0o700)
+    call(legacy,"address")
+
+def status():
+    s=api("stats")
+    rows=s["regions"]
+    live=sum(r["Healthy"] for r in rows)
+    print(ink("Panel online",32),settings()["LISTEN"]," · ",live,"/",len(rows),"verified")
+    print("Core", "configured" if s["configured"] else "needs configuration", " · CPU %.1f%%   RAM %.1f%%"%(s["cpu"],s["ram"]))
+
+def execute(args):
+    cmd,*a=args
+    def arg(n,prompt):
+        value=a[n] if len(a)>n else input(prompt).strip()
+        if not value:raise ValueError("A value is required")
+        return value
+    if cmd=="status":status()
+    elif cmd in ("address","public-ip","public-http","start","stop","restart","reset-password","backup","restore","uninstall"):
+        if cmd=="restore":a=[arg(0,"Archive path: ")]
+        call(legacy,cmd,*a)
+    elif cmd=="logs":call("journalctl","-u",svc,"-n","60","--no-pager",*([] if "--once" in a else ["-f"]))
+    elif cmd=="update":call("bash",app/"install.sh","--update")
+    elif cmd=="port":configure(port=arg(0,"Panel port: "))
+    elif cmd=="domain":configure(domain=arg(0,"Domain: "))
+    elif cmd=="local":configure()
+    elif cmd=="regions" or cmd=="list-regions":
+        print(ink("CC   SOCKS   STATE       CITY                   LATENCY"))
+        for r in api("stats")["regions"]:
+            state="online" if r["Healthy"] else ("unverified" if r["Enabled"] else "disabled")
+            city="".join(x for x in r["City"] if x.isprintable()) or "-"
+            print(f"{r['Code']}   {r['Port']:<7} {state:<11} {city[:21]:<22} {r['MS'] if r['Healthy'] else '-'}")
+    elif cmd=="tunnel":
+        action=arg(0,"start / stop / restart / test / port: ")
+        codes=arg(1,"Country codes (DE,NL): ").upper().split(",")
+        data=dict(action=action,codes=codes)
+        if action=="port":data["port"]=int(arg(2,"SOCKS port: "))
+        api("control",data)
+        print("Completed",action,*codes)
+    elif cmd=="discover":api("discover",{});execute(["regions"])
+    elif cmd=="berlin":
+        action=a[0] if a else "status"
+        data=api("stats")["berlin"] if action=="status" else api("berlin",{"action":action})
+        print(json.dumps(data,indent=2))
+        if data["Port"]:print("socks5://127.0.0.1:"+str(data["Port"]))
+    elif cmd=="export":
+        v=api("export")
+        print(json.dumps({"outbounds":v["outbounds"],"routing":v["routing"]},indent=2))
+    elif cmd in ("doctor","repair"):
+        if cmd=="repair":
+            if input("Reload units and restart the panel? Type YES: ")!="YES":return
+            call("systemctl","daemon-reload")
+            restart()
+        failed=[]
+        for title,fn in [("Service",lambda:call("systemctl","is-active","--quiet",svc)),("Core",lambda:call("test","-x",app/"core")),("Control permissions",lambda:call("visudo","-cqf","/etc/sudoers.d/psiphon-manager")),("HTTP and admin socket",check)]:
+            try:fn();print(ink(" OK ",32),title)
+            except Exception as exc:print(ink("FAIL",31),title,str(exc));failed.append(title)
+        if failed:raise ValueError("Check logs and settings before repair")
+    elif cmd in ("help","--help","-h"):
+        print("dvx-psiphon [command]   v2.0.0")
+        for label,options in menu:print(f"{label:<24} {' | '.join(options)}")
+    else:raise ValueError("Unknown command. Run dvx-psiphon help.")
+
+menu=[
+("Dashboard",["status"]),("Service",["start","stop","restart"]),
+("Panel access",["address","port","local","public-http"]),
+("Domain & TLS",["domain","public-ip"]),("Reset credentials",["reset-password"]),
+("Tunnels",["regions","tunnel","discover"]),("Berlin finder",["berlin start","berlin status","berlin stop"]),
+("Xray export",["export"]),("Live logs",["logs"]),("Backup & restore",["backup","restore"]),
+("Update",["update"]),("Diagnostics",["doctor","repair"]),("Full uninstall",["uninstall"])]
+
+def interactive():
+    while True:
+        if color:print("\033[2J\033[H",end="")
+        print(ink("  ◢◤  DVX   /   PSIPHON MANAGER    v2.0.0"))
+        print(ink("  "+"─"*39,34))
+        try:status()
+        except Exception:print(ink("Panel unavailable · choose 12 to diagnose",33))
+        for i,(title,_) in enumerate(menu,1):print(ink(f"  {i:02}",31 if i==13 else 36),title)
+        print("  00 Exit")
+        try:
+            n=int(input("Select › "))
+            if n==0:return
+            if not 1<=n<=len(menu):continue
+            opts=menu[n-1][1]
+            k=1
+            if len(opts)>1:
+                for num,opt in enumerate(opts,1):print(ink(str(num)),opt)
+                k=int(input("Select (0 returns) › "))
+                if not 1<=k<=len(opts):continue
+            execute(opts[k-1].split())
+            if not app.exists():return
+        except KeyboardInterrupt:print()
+        except (ValueError,OSError,sp.CalledProcessError) as e:print(ink(str(e),31))
+        input("Enter to return ")
+if __name__=="__main__":
+    os.umask(0o077)
+    if os.geteuid():sys.exit("Run with sudo")
+    try:
+        if len(sys.argv)>1:execute(sys.argv[1:])
+        else:interactive()
+    except (KeyboardInterrupt,EOFError):sys.exit(130)
+    except (ValueError,OSError,sp.CalledProcessError,http.client.HTTPException) as e:sys.exit(str(e))
