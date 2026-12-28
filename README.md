@@ -6,7 +6,9 @@ The one-line installer follows the latest stable [GitHub Release](https://github
 
 ## Install or migrate
 
-Use Ubuntu 22.04, Ubuntu 24.04 or Debian 12 with systemd. Review [install.sh](install.sh) before running as root. The installer uses the latest release and verifies its checksum. Linux AMD64 downloads a pinned official Core. ARM64 requires a trusted compatible CORE_URL and CORE_SHA256.
+Use Ubuntu 22.04, Ubuntu 24.04 or Debian 12 with systemd. Review [install.sh](install.sh) before running as root. The installer uses the latest release and verifies its checksum. Linux AMD64 downloads a pinned official Core. On Linux ARM64 the archive includes a DVX build of the standalone [Psiphon Console Client](https://github.com/Psiphon-Labs/psiphon-tunnel-core/tree/515c9365b86dda204e0759e870f2ba6690e043f4), built from pinned upstream sources. No environment variables or compiler are required. The optional CORE_URL and CORE_SHA256 override must be supplied together.
+
+The bundled ARM64 Core is distributed separately from the MIT manager under its upstream GPL license (CORE-LICENSE). The release includes the corresponding source archive with vendored dependencies, psiphon-core-source.tar.gz. Use [the build script](deploy/build-arm-core.sh) with Go 1.27 to reproduce the standalone client. DVX builds are not official Psiphon binaries.
 
     sudo bash -c 'bash <(curl -fsSL https://raw.githubusercontent.com/DIGITALVORTEX-TEAM/DVX-Psiphon/main/install.sh)'
 

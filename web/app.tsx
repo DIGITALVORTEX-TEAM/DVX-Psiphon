@@ -449,7 +449,7 @@ function App() {
           <div>
             <i /> {stale ? "Reconnecting" : "Panel connected"}
           </div>
-          <span>Digital Vortex · v2.0.0</span>
+          <span>Digital Vortex · v2.0.1</span>
         </div>
         <div className="flex gap-2 lg:order-3">
           <button title="Theme" aria-label="Theme" onClick={() => theme(!dark)}>

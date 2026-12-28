@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "DVX Psiphon Manager",
-    "version": "2.0.0",
+    "version": "2.0.1",
     "description": "Use POST /login with JSON, retain the pm cookie and send the returned csrf value in X-CSRF on every subsequent POST. Read tokens permit GET except audit. Operate adds control. Other changes require administrator session. All actions accept application/json."
   },
   "servers": [

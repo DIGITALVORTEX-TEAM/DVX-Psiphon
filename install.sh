@@ -174,7 +174,7 @@ for f in manager install.sh uninstall.sh deploy/{setup.py,core.sh,control,psipho
   }
 done
 chmod 755 manager
-if [[ $arch == arm64 && -x /opt/psiphon-manager/core && -z ${CORE_URL:-} ]]; then cp /opt/psiphon-manager/core core; else bash deploy/core.sh; fi
+bash deploy/core.sh
 python3 -u deploy/setup.py install
 . "$cfg/env"
 show_address

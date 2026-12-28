@@ -5,7 +5,7 @@ on:
       version:
         description: Release tag to verify
         required: true
-        default: v2.0.0
+        default: v2.0.1
 permissions:
   contents: read
 jobs:
@@ -25,18 +25,21 @@ jobs:
         run: |
           set -euo pipefail
           [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release download "$VERSION" -p SHA256SUMS -p 'dvx-psiphon-linux-*.tar.gz'
+          gh release download "$VERSION" -p SHA256SUMS -p '*.tar.gz'
           sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: verified-bundle
           path: |
             SHA256SUMS
-            dvx-psiphon-linux-*.tar.gz
+            *.tar.gz
           retention-days: 1
   installation:
     needs: download
-    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
         with:

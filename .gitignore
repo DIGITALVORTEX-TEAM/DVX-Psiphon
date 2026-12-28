@@ -19,3 +19,6 @@ core
 __pycache__/
 *.test
 SHA256SUMS
+core-arm64
+core-arm64.sha256
+CORE-LICENSE

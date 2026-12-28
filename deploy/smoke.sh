@@ -2,7 +2,8 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ! -e /opt/psiphon-manager ]] || exit 1
 tmp=$(mktemp -d /var/tmp/dvx-test.XXXXXXXX)
-tar xzf dvx-psiphon-linux-amd64.tar.gz -C "$tmp"
+arch=$(dpkg --print-architecture)
+tar xzf "dvx-psiphon-linux-$arch.tar.gz" -C "$tmp"
 sudo env PM_DEFAULTS=1 PM_LOCAL="$tmp" bash install.sh >"$tmp/setup.log"
 curl -fsS http://127.0.0.1:8443/ | grep -q 'Psiphon Manager'
 sudo dvx-psiphon list-regions
@@ -65,4 +66,4 @@ sudo bash uninstall.sh
 for p in /etc/psiphon-manager /opt/psiphon-manager /var/lib/psiphon-manager /usr/local/bin/dvx-psiphon /etc/sudoers.d/psiphon-manager; do sudo test ! -e "$p"; done
 rm -f "$tmp/setup.log"
 sudo test -e /etc/letsencrypt/live/panel.example.org/fullchain.pem
-bash deploy/migration.sh
+if [[ $arch == amd64 ]]; then bash deploy/migration.sh; fi

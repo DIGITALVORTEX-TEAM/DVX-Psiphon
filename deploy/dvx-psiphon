@@ -297,7 +297,7 @@ def execute(args):
         if failed:
             raise ValueError("Check logs and settings before repair")
     elif cmd in ("help", "--help", "-h"):
-        print("dvx-psiphon [command]   v2.0.0")
+        print("dvx-psiphon [command]   v2.0.1")
         for label, options in menu:
             print(f"{label:<24} {' | '.join(options)}")
     else:
@@ -325,7 +325,7 @@ def interactive():
     while True:
         if color:
             print("\033[2J\033[H", end="")
-        print(ink("  ◢◤  DVX   /   PSIPHON MANAGER    v2.0.0"))
+        print(ink("  ◢◤  DVX   /   PSIPHON MANAGER    v2.0.1"))
         print(ink("  " + "─" * 39, 34))
         try:
             status()
